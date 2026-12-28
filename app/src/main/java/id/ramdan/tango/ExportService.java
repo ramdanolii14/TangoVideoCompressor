@@ -224,7 +224,9 @@ public class ExportService extends Service {
                     .setEncoderFactory(factory.build())
                     .setAssetLoaderFactory(new DefaultAssetLoaderFactory(this, decoder.build(), Clock.DEFAULT, null))
                     .setMaxDelayBetweenMuxerSamplesMs(45000);
-            if (fallback) builder.setMuxerFactory(new FrameworkMuxer.Factory());
+            if (fallback || !p.fitsStreamableHeader()) {
+                builder.setMuxerFactory(new FrameworkMuxer.Factory());
+            }
             if (p.audioRate() > 0) builder.setAudioMimeType(MimeTypes.AUDIO_AAC);
             engine = builder
                     .addListener(new Transformer.Listener() {

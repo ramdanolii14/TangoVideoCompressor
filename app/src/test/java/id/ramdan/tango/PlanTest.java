@@ -16,6 +16,14 @@ public class PlanTest {
         }
     }
 
+    @Test public void shortClipsAvoidFixedMp4Reservation() {
+        Plan small = Plan.calculate(322000,2500,320,240,true,0,45,0,0,0);
+        assertFalse(small.fitsStreamableHeader());
+        assertTrue(small.estimate() < 177100);
+        Plan large = Plan.calculate(80000000,60000,1920,1080,true,20000000,50,0,0,0);
+        assertTrue(large.fitsStreamableHeader());
+    }
+
     @Test public void rotationAndMute() {
         Plan x = Plan.calculate(80000000, 80000, 1080, 1920, false, 0, 50, 720, 0, 0);
         assertEquals(720, x.width());

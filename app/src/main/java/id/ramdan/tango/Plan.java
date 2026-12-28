@@ -55,6 +55,10 @@ record Plan(long ceiling, long estimate, int videoRate, int audioRate, int width
         return new Plan(cap, estimate, video, sound, x, y);
     }
 
+    boolean fitsStreamableHeader() {
+        return ceiling - estimate >= 400_000L;
+    }
+
     int retryRate(long actual) {
         if (actual <= ceiling) return 0;
         int rate = (int)((videoRate + audioRate) * (ceiling * 0.91 / actual) - audioRate);
