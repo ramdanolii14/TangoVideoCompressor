@@ -102,10 +102,16 @@ public final class MainActivity extends Screen {
         go(0);
     }
 
-    void go(int tab) { state.tab = tab; draw(); }
+    void go(int tab) {
+        int direction = Integer.compare(tab, state.tab);
+        state.tab = tab;
+        draw(direction);
+    }
 
-    void draw() {
-        base();
+    void draw() { draw(0); }
+
+    private void draw(int direction) {
+        base(direction);
         progress = null;
         updateText = null;
         switch (state.tab) {
@@ -137,6 +143,11 @@ public final class MainActivity extends Screen {
             pad(cell, 0, 9, 0, 10);
             LinearLayout mark = add(cell, icon(i, active ? onAccent : muted, 0, 21), 54, 31);
             mark.setBackground(shape(active ? accent : 0, 18));
+            if (active && direction != 0 && root.isLaidOut() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                mark.setScaleX(.8f);
+                mark.setScaleY(.8f);
+                mark.animate().scaleX(1f).scaleY(1f).setDuration(190).start();
+            }
             space(cell, 4);
             add(cell, label(PAGES[i], 12, active ? accent : muted, active ? 650 : 450), W, W);
             cell.setSelected(active);
@@ -147,7 +158,8 @@ public final class MainActivity extends Screen {
     private void redraw() {
         int offset = scroll.getScrollY();
         draw();
-        scroll.post(() -> scroll.scrollTo(0, offset));
+        ScrollView destination = scroll;
+        destination.post(() -> destination.scrollTo(0, offset));
     }
 
     private void heading(String title) {
@@ -308,7 +320,15 @@ public final class MainActivity extends Screen {
             entry.setGravity(Gravity.CENTER);
             pad(entry, 1, 13, 1, 13);
             entry.setSelected(chosen);
-            action(entry, chosen ? accent : 0, 13, () -> { state.mode = index; redraw(); });
+            action(entry, chosen ? accent : 0, 13, () -> {
+                int direction = Integer.compare(index, state.mode);
+                if (direction == 0) return;
+                state.mode = index;
+                int offset = scroll.getScrollY();
+                draw(direction);
+                ScrollView destination = scroll;
+                destination.post(() -> destination.scrollTo(0, offset));
+            });
         }
         gap(12);
         LinearLayout options = panel();

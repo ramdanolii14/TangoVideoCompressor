@@ -21,10 +21,14 @@ abstract class Screen extends Activity {
     SharedPreferences prefs;
     LinearLayout body, root;
     ScrollView scroll;
+    private FrameLayout pages;
+    private ScrollView departing;
+    private static final android.view.animation.Interpolator EASE =
+            new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
 
     int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
-    void base() {
+    void base(int direction) {
         dark = prefs.getBoolean("dark", false);
         palette = prefs.getInt("palette", 0);
         bg = dark ? 0xff101012 : lights[palette];
@@ -43,21 +47,51 @@ abstract class Screen extends Activity {
         window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | (dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
-        root = column();
+        if (root == null) {
+            root = column();
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                return insets.consumeSystemWindowInsets();
+            });
+            pages = new FrameLayout(this);
+            root.addView(pages, new LinearLayout.LayoutParams(F, 0, 1));
+            setContentView(root);
+        }
         root.setBackgroundColor(bg);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets.consumeSystemWindowInsets();
-        });
+        root.removeViews(1, root.getChildCount() - 1);
+        if (departing != null) {
+            departing.animate().cancel();
+            pages.removeView(departing);
+            departing = null;
+        }
+        boolean animate = direction != 0 && scroll != null && scroll.isLaidOut()
+                && android.animation.ValueAnimator.areAnimatorsEnabled();
+        if (scroll != null) {
+            scroll.animate().cancel();
+            if (animate) departing = scroll;
+            else pages.removeView(scroll);
+        }
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         body = column();
         int side = Math.max(20, (getResources().getConfiguration().screenWidthDp - 560) / 2);
         pad(body, side, 12, side, 24);
         scroll.addView(body, new FrameLayout.LayoutParams(F, W));
-        root.addView(scroll, new LinearLayout.LayoutParams(F, 0, 1));
-        setContentView(root);
+        scroll.setBackgroundColor(bg);
+        pages.addView(scroll, new FrameLayout.LayoutParams(F, F));
+        if (animate) {
+            ScrollView old = departing;
+            old.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            old.animate().translationX(-direction * dp(22)).alpha(0f).setDuration(145)
+                    .setInterpolator(EASE).withEndAction(() -> {
+                        pages.removeView(old);
+                        if (departing == old) departing = null;
+                    }).start();
+            scroll.setTranslationX(direction * dp(36));
+            scroll.setAlpha(0f);
+            scroll.animate().translationX(0).alpha(1f).setDuration(235).setInterpolator(EASE).start();
+        }
     }
 
     LinearLayout column() {

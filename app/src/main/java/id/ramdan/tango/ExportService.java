@@ -6,7 +6,11 @@ import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
-import androidx.media3.common.*;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.util.Clock;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import com.google.common.collect.ImmutableList;
 import androidx.media3.effect.Presentation;
 import androidx.media3.transformer.*;
 import org.json.*;
@@ -21,7 +25,8 @@ public class ExportService extends Service {
         final Plan plan;
         int pass = 1, progress;
         volatile boolean cancelled;
-        boolean saving;
+        boolean saving, copying;
+        final ExportRecovery recovery = new ExportRecovery();
         String error;
         Uri output;
         long bytes;
@@ -29,6 +34,8 @@ public class ExportService extends Service {
         boolean active() { return !cancelled && output == null && error == null; }
         String label() {
             if (saving) return "Menyimpan video";
+            if (copying) return "Menyiapkan salinan video";
+            if (recovery.compatible() && pass == 1) return "Mengompres dalam mode kompatibilitas";
             return pass == 1 ? "Mengompres video" : "Menyesuaikan ukuran, percobaan " + pass;
         }
     }
@@ -41,7 +48,7 @@ public class ExportService extends Service {
     private final ProgressHolder position = new ProgressHolder();
     private Transformer engine;
     private Job job;
-    private File temp;
+    private File temp, localInput;
     private NotificationManager manager;
 
     static void start(Context context, Clip clip, Plan plan) {
@@ -112,24 +119,114 @@ public class ExportService extends Service {
         }
     };
 
+    private void recover(int rate, ExportException error) {
+        android.util.Log.w("TangoExport", error.getErrorCodeName(), error);
+        handler.removeCallbacks(tick);
+        engine = null;
+        if (!job.active() || running != this) return;
+        if (temp.exists() && !temp.delete()) {
+            end("File sementara tidak dapat dibersihkan. Periksa penyimpanan perangkat.");
+            return;
+        }
+        switch (job.recovery.next(error.errorCode)) {
+            case COPY -> copyInput(rate);
+            case COMPATIBLE -> {
+                job.progress = 0;
+                refresh();
+                handler.postDelayed(() -> {
+                    if (running == this && job.active()) encode(rate);
+                }, 350);
+            }
+            case STOP -> end(ExportRecovery.explain(error));
+        }
+    }
+
+    private void copyInput(int rate) {
+        long available = new StatFs(getCacheDir().getPath()).getAvailableBytes();
+        if (available < job.clip.bytes() + job.plan.estimate() * 2 + 8000000) {
+            end("Ruang kosong untuk salinan sementara tidak cukup. Pilih video yang sudah ada di perangkat.");
+            return;
+        }
+        job.copying = true;
+        job.progress = 0;
+        refresh();
+        File copy = new File(temp.getParentFile(), temp.getName() + ".source");
+        localInput = copy;
+        new Thread(() -> {
+            try {
+                try (InputStream in = getContentResolver().openInputStream(job.clip.uri());
+                     OutputStream out = new FileOutputStream(copy)) {
+                    if (in == null) throw new IOException();
+                    byte[] chunk = new byte[262144];
+                    int n;
+                    while ((n = in.read(chunk)) != -1) {
+                        if (job.cancelled) throw new InterruptedIOException();
+                        out.write(chunk, 0, n);
+                    }
+                }
+                if (copy.length() != job.clip.bytes()) throw new EOFException();
+                handler.post(() -> {
+                    if (running != this || !job.active()) { copy.delete(); return; }
+                    job.copying = false;
+                    encode(rate);
+                });
+            } catch (Exception error) {
+                copy.delete();
+                handler.post(() -> {
+                    if (running == this) end("Video tidak terbaca lengkap. Simpan file ke perangkat lalu pilih kembali.");
+                });
+            }
+        }, "TangoRead").start();
+    }
+
     private void encode(int rate) {
         job.progress = 0;
         Plan p = job.plan;
         refresh();
         try {
-            VideoEncoderSettings.Builder video = new VideoEncoderSettings.Builder().setBitrate(rate);
-            if (job.pass == 3) video.setBitrateMode(android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            boolean fallback = job.recovery.compatible();
+            VideoEncoderSettings.Builder video = new VideoEncoderSettings.Builder().setBitrate(rate)
+                    .setEncoderPerformanceParameters(VideoEncoderSettings.RATE_UNSET, VideoEncoderSettings.RATE_UNSET);
+            if (job.pass == 3 && !fallback)
+                video.setBitrateMode(android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
             DefaultEncoderFactory.Builder factory = new DefaultEncoderFactory.Builder(this)
-                    .setRequestedVideoEncoderSettings(video.build());
-            if (p.audioRate() > 0) factory.setRequestedAudioEncoderSettings(
+                    .setEnableFallback(true).setRequestedVideoEncoderSettings(video.build());
+            DefaultDecoderFactory.Builder decoder = new DefaultDecoderFactory.Builder(this)
+                    .setEnableDecoderFallback(true).setShouldConfigureOperatingRate(false);
+            if (fallback) {
+                factory.setVideoEncoderSelector(mime -> {
+                    var available = EncoderUtil.getSupportedEncoders(mime);
+                    var software = ImmutableList.<android.media.MediaCodecInfo>builder();
+                    for (var codec : available) if (codec.isSoftwareOnly()) software.add(codec);
+                    var choices = software.build();
+                    return choices.isEmpty() ? available : choices;
+                });
+                decoder.setMediaCodecSelector((mime, secure, tunneled) -> {
+                    var codecs = new ArrayList<>(MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneled));
+                    codecs.sort(Comparator.comparing(info -> !info.softwareOnly));
+                    return codecs;
+                });
+            }
+            if (p.audioRate() > 0 && !fallback) factory.setRequestedAudioEncoderSettings(
                     new AudioEncoderSettings.Builder().setBitrate(p.audioRate()).build());
-            Presentation fit = Presentation.createForWidthAndHeight(p.width(), p.height(), Presentation.LAYOUT_SCALE_TO_FIT);
-            EditedMediaItem item = new EditedMediaItem.Builder(MediaItem.fromUri(job.clip.uri()))
-                    .setRemoveAudio(p.audioRate() == 0).setEffects(new Effects(Collections.emptyList(), Collections.singletonList(fit))).build();
-            Composition composition = new Composition.Builder(new EditedMediaItemSequence.Builder(item).build())
-                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
-            engine = new Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC).setEncoderFactory(factory.build())
+            Uri source = localInput == null ? job.clip.uri() : Uri.fromFile(localInput);
+            EditedMediaItem.Builder edit = new EditedMediaItem.Builder(MediaItem.fromUri(source))
+                    .setRemoveAudio(p.audioRate() == 0);
+            if (p.width() != job.clip.w() || p.height() != job.clip.h()) {
+                Presentation fit = Presentation.createForWidthAndHeight(p.width(), p.height(), Presentation.LAYOUT_SCALE_TO_FIT);
+                edit.setEffects(new Effects(Collections.emptyList(), Collections.singletonList(fit)));
+            }
+            Composition composition = new Composition.Builder(new EditedMediaItemSequence.Builder(edit.build()).build())
+                    .setHdrMode(fallback ? Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC
+                            : Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
+            Transformer.Builder builder = new Transformer.Builder(this)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setEncoderFactory(factory.build())
+                    .setAssetLoaderFactory(new DefaultAssetLoaderFactory(this, decoder.build(), Clock.DEFAULT, null))
+                    .setMaxDelayBetweenMuxerSamplesMs(45000);
+            if (fallback) builder.setMuxerFactory(new FrameworkMuxer.Factory());
+            if (p.audioRate() > 0) builder.setAudioMimeType(MimeTypes.AUDIO_AAC);
+            engine = builder
                     .addListener(new Transformer.Listener() {
                         @Override public void onCompleted(Composition c, ExportResult result) {
                             engine = null;
@@ -154,13 +251,17 @@ public class ExportService extends Service {
                         }
 
                         @Override public void onError(Composition c, ExportResult result, ExportException error) {
-                            engine = null;
-                            end("Video gagal dikompres. Coba resolusi lebih rendah atau pilih video lain.");
+                            recover(rate, error);
                         }
                     }).build();
             engine.start(composition, temp.getAbsolutePath());
             handler.post(tick);
-        } catch (RuntimeException e) { end("Resolusi atau format video tidak didukung perangkat ini."); }
+        } catch (RuntimeException e) {
+            if (engine != null) {
+                try { engine.cancel(); } catch (RuntimeException ignored) {}
+            }
+            recover(rate, ExportException.createForUnexpected(e));
+        }
     }
 
     private void publish() {
@@ -219,6 +320,7 @@ public class ExportService extends Service {
             engine = null;
         }
         if (temp != null) temp.delete();
+        if (localInput != null) localInput.delete();
         job.error = error;
         running = null;
         stopForeground(STOP_FOREGROUND_REMOVE);

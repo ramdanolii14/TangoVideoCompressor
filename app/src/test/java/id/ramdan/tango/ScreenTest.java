@@ -35,6 +35,9 @@ public class ScreenTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, w, h);
+        if (!name.startsWith("tab")) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));
+        }
         Bitmap bitmap = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         root.draw(new Canvas(bitmap));
         assertTrue(activity.body.getHeight() > 100);
@@ -76,6 +79,26 @@ public class ScreenTest {
             activity.draw();
             assertNotNull(find(activity.root, TextView.class, "Kompresi dibatalkan"));
         } finally { ExportService.current = null; }
+    }
+
+    @Test public void rapidTabChangesKeepTheSameWindowAndLastPage() throws Exception {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).create()) {
+            activity = controller.get();
+            render("initial");
+            LinearLayout original = activity.root;
+            for (int tab : new int[]{1, 2, 0, 2, 3}) {
+                activity.go(tab);
+                assertSame(original, activity.root);
+                assertTrue(((FrameLayout) original.getChildAt(0)).getChildCount() <= 2);
+                render("tab" + tab);
+            }
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
+            assertEquals(1, ((FrameLayout) original.getChildAt(0)).getChildCount());
+            assertEquals(1f, activity.scroll.getAlpha(), .01f);
+            assertEquals(0f, activity.scroll.getTranslationX(), .01f);
+            assertEquals(3, activity.state.tab);
+            assertNotNull(find(activity.scroll, TextView.class, "Palet warna"));
+        }
     }
 
     @Test public void navigateAndAdjustVideo() throws Exception {

@@ -28,7 +28,7 @@ final class Artwork extends View {
     };
     private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path;
-    private Bitmap landscape;
+    private static Bitmap landscape;
     private final RectF bounds = new RectF();
     private final Path clip = new Path();
 
@@ -51,7 +51,7 @@ final class Artwork extends View {
             canvas.drawPath(path, ink);
             return;
         }
-        if (landscape == null) landscape = ridge();
+        if (landscape == null || landscape.getHeight() != Math.max(460, 960 * getHeight() / getWidth())) landscape = ridge();
         bounds.set(0, 0, getWidth(), getHeight());
         float radius = 26 * getResources().getDisplayMetrics().density;
         clip.rewind();

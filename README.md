@@ -18,6 +18,8 @@ Estimasi memperhitungkan durasi, suara dan ruang untuk struktur MP4. Tango menye
 
 Resolusi otomatis mengikuti anggaran bitrate. Preset 360p hingga 2160p memakai sisi pendek video dan mengikuti orientasi asli. Ukuran kustom memakai lebar dan tinggi genap. Tepi hitam menjaga proporsi gambar saat rasio berbeda. Resolusi yang didukung bergantung pada perangkat.
 
+Jika perangkat gagal memproses gambar atau suara, Tango mencoba mode kompatibilitas satu kali. Mode ini mengutamakan codec perangkat lunak yang tersedia. Jika file sulit dibaca langsung, Tango mencoba membuat salinan sementara di perangkat. Salinan dibersihkan setelah ekspor atau pembatalan.
+
 ## Batas unggahan
 
 | Tujuan | Batas |
@@ -35,7 +37,7 @@ Diperiksa pada 29 Desember 2026. Satu MB dihitung sebagai satu juta byte. Gmail 
 
 ## Riwayat dan tampilan
 
-Riwayat menyimpan 50 hasil terakhir di perangkat. Ketuk salah satu untuk memutar atau membagikannya. Membersihkan riwayat tidak menghapus video. Tema awal menggunakan mode terang dan palet Grafit. Palet Baja, Batu dan Kabut bisa dipakai dalam mode terang maupun gelap.
+Riwayat menyimpan 50 hasil terakhir di perangkat. Ketuk salah satu untuk memutar atau membagikannya. Membersihkan riwayat tidak menghapus video. Tema awal menggunakan mode terang dan palet Grafit. Palet Baja, Batu dan Kabut bisa dipakai dalam mode terang maupun gelap. Perpindahan tab dan pilihan ukuran mengikuti pengaturan animasi Android.
 
 ## Pembaruan
 
@@ -52,3 +54,20 @@ Gunakan JDK 17 dan Android SDK 35. Buka proyek di Android Studio atau jalankan p
 APK uji tersedia di `app/build/outputs/apk/debug/app-debug.apk`. Pengujian antarmuka berjalan dengan Robolectric. Uji ekspor juga pada perangkat Android dengan video potret, lanskap, video tanpa suara dan target yang lebih kecil dari sumber. Periksa ukuran hasil, pemutaran, pembatalan dan progres saat aplikasi berada di latar belakang.
 
 Untuk menerbitkan versi baru, naikkan `versionCode` dan `versionName` di `app/build.gradle`. Buat APK rilis dengan kunci penandatanganan yang sama untuk setiap versi. Lampirkan APK ke GitHub Releases dengan tag seperti `v1.0.1` yang sesuai dengan versi aplikasi. Jangan simpan kunci di repositori.
+
+## Menguji kompresi di Android
+
+Gunakan emulator khusus pengujian dengan Android 10 atau lebih baru, ADB dan FFmpeg. Perintah ini membuat klip pendek dengan suara, memasang APK uji dan memeriksa hasil kompresi. Pengujian membuat entri riwayat pada instalasi uji.
+
+```sh
+./gradlew installDebug installDebugAndroidTest
+adb shell run-as id.ramdan.tango mkdir -p cache
+clip=$(mktemp --suffix=.mp4)
+ffmpeg -y -f lavfi -i testsrc2=size=320x240:rate=16 -f lavfi -i sine=frequency=500:sample_rate=44100 -t 2.5 -c:v libx264 -crf 13 -preset ultrafast -c:a aac -b:a 128k "$clip"
+adb shell -T "run-as id.ramdan.tango sh -c 'cat >cache/test.mp4'" < "$clip"
+rm "$clip"
+adb shell am instrument -w id.ramdan.tango.test/id.ramdan.tango.ExportCheck
+adb shell am instrument -w -e compat true -e mute true -e side 144 id.ramdan.tango.test/id.ramdan.tango.ExportCheck
+```
+
+Hasil yang lulus memuat ukuran awal dan akhir, dimensi, durasi, status suara dan mode kompatibilitas. Pengujian kedua langsung memilih jalur cadangan. Salinan hasil terakhir dapat diambil dengan `adb exec-out run-as id.ramdan.tango cat cache/checked.mp4 > checked.mp4`.
