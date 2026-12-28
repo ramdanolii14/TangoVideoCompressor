@@ -1,0 +1,54 @@
+# Tango Video Compressor
+
+Tango mengecilkan video di Android 10 atau lebih baru. Pilih video, tentukan ukuran, lalu ketuk **Mulai kompresi**. Video asli tetap tersimpan. Hasil MP4 masuk ke folder Tango di dalam Movies.
+
+<p>
+  <img src="docs/beranda.png" width="30%" alt="Beranda Tango">
+  <img src="docs/editor.png" width="30%" alt="Editor dalam mode gelap">
+  <img src="docs/preset.png" width="30%" alt="Daftar preset aplikasi">
+</p>
+
+## Menentukan ukuran
+
+* **Persen** mengatur seberapa banyak ukuran dikurangi. Untuk video 80 MB, pengurangan 60% memberi batas 32 MB.
+* **Aplikasi** memakai batas dari layanan yang dipilih. Jika video sudah muat, Tango memberi tahu sebelum kompresi.
+* **Ukuran** menerima batas dalam MB, termasuk angka desimal.
+
+Estimasi memperhitungkan durasi, suara dan ruang untuk struktur MP4. Tango menyediakan sedikit ruang cadangan. Jika hasil melebihi batas, Tango mencoba hingga dua kali lagi dengan bitrate lebih rendah. Hanya hasil yang memenuhi batas yang disimpan. Jika target terlalu kecil, coba matikan suara atau naikkan batas.
+
+Resolusi otomatis mengikuti anggaran bitrate. Preset 360p hingga 2160p memakai sisi pendek video dan mengikuti orientasi asli. Ukuran kustom memakai lebar dan tinggi genap. Tepi hitam menjaga proporsi gambar saat rasio berbeda. Resolusi yang didukung bergantung pada perangkat.
+
+## Batas unggahan
+
+| Tujuan | Batas |
+| --- | ---: |
+| [Discord gratis](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ) | 20 MB |
+| [Discord Nitro Basic](https://support.discord.com/hc/hi-in/articles/25444343291031-File-Attachments-FAQ) | 50 MB |
+| [Discord Nitro](https://support.discord.com/hc/hi-in/articles/25444343291031-File-Attachments-FAQ) | 500 MB |
+| [Gmail pribadi](https://support.google.com/mail/answer/6584?hl=id) | 25 MB |
+| [Messenger](https://about.fb.com/news/2024/04/hd-photos-shared-albums-and-more-on-messenger/) | 100 MB |
+| [Facebook Reels untuk iklan](https://business-auth.facebook.com/business/ads-guide/update/video/facebook-facebook-reels?locale=en_GB) | 4 GB |
+| [Telegram](https://telegram.org/blog/700-million-and-premium) | 2 GB |
+| [Telegram Premium](https://telegram.org/blog/700-million-and-premium) | 4 GB |
+
+Diperiksa pada 29 Desember 2026. Satu MB dihitung sebagai satu juta byte. Gmail menghitung semua lampiran dalam satu pesan. Di Messenger dan Telegram, pilih pengiriman sebagai file. Batas dapat berbeda menurut akun dan jenis unggahan. Preset hanya menyesuaikan ukuran file. Persyaratan lain seperti durasi dan rasio gambar tetap berlaku.
+
+## Riwayat dan tampilan
+
+Riwayat menyimpan 50 hasil terakhir di perangkat. Ketuk salah satu untuk memutar atau membagikannya. Membersihkan riwayat tidak menghapus video. Tema awal menggunakan mode terang dan palet Grafit. Palet Baja, Batu dan Kabut bisa dipakai dalam mode terang maupun gelap.
+
+## Pembaruan
+
+Saat Tango dibuka dengan koneksi internet, aplikasi memeriksa rilis stabil terbaru di GitHub. Izinkan notifikasi Android untuk menerima pemberitahuan. Ketuk pemberitahuan untuk membuka halaman rilis dan mengunduh APK. Pemasangan dilakukan dengan persetujuan pengguna. Video tidak dikirim ke GitHub.
+
+## Menjalankan proyek
+
+Gunakan JDK 17 dan Android SDK 35. Buka proyek di Android Studio atau jalankan perintah berikut dari direktori utama.
+
+```sh
+./gradlew testDebugUnitTest lintDebug assembleDebug
+```
+
+APK uji tersedia di `app/build/outputs/apk/debug/app-debug.apk`. Pengujian antarmuka berjalan dengan Robolectric. Uji ekspor juga pada perangkat Android dengan video potret, lanskap, video tanpa suara dan target yang lebih kecil dari sumber. Periksa ukuran hasil, pemutaran, pembatalan dan progres saat aplikasi berada di latar belakang.
+
+Untuk menerbitkan versi baru, naikkan `versionCode` dan `versionName` di `app/build.gradle`. Buat APK rilis dengan kunci penandatanganan yang sama untuk setiap versi. Lampirkan APK ke GitHub Releases dengan tag seperti `v1.0.1` yang sesuai dengan versi aplikasi. Jangan simpan kunci di repositori.

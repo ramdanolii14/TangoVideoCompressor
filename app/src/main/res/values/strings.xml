@@ -1,0 +1,4 @@
+<resources>
+    <string name="percent">%1$d%%</string>
+    <string name="check_target">Periksa target</string>
+</resources>
