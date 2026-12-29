@@ -41,7 +41,8 @@ public final class ExportCheck extends Instrumentation {
             Clip clip = Clip.read(app, input);
             boolean audio = clip.audio() && !"true".equals(options.getString("mute"));
             int side = Integer.parseInt(options.getString("side", "0"));
-            Plan plan = Plan.calculate(clip.bytes(), clip.ms(), clip.w(), clip.h(), audio, 0, 45, side, 0, 0);
+            long limit = "discord".equals(options.getString("preset")) ? Plan.PRESETS[0].mb() * 1000000L : 0;
+            Plan plan = Plan.calculate(clip.bytes(), clip.ms(), clip.w(), clip.h(), audio, limit, 45, side, 0, 0);
             runOnMainSync(() -> {
                 ((MainActivity) activity).state.clip = clip;
                 ExportService.start(activity, clip, plan);
@@ -49,7 +50,7 @@ public final class ExportCheck extends Instrumentation {
                     ExportService.current.recovery.next(androidx.media3.transformer.ExportException.ERROR_CODE_ENCODER_INIT_FAILED);
                 }
             });
-            long deadline = SystemClock.elapsedRealtime() + 180000;
+            long deadline = SystemClock.elapsedRealtime() + 1_800_000;
             do {
                 SystemClock.sleep(250);
                 runOnMainSync(() -> active = ExportService.current.active());
@@ -60,13 +61,14 @@ public final class ExportCheck extends Instrumentation {
             Clip saved = Clip.read(app, output);
             if (saved.bytes() > plan.ceiling() || saved.audio() != audio || saved.cover() == null
                     || Math.abs(saved.ms() - clip.ms()) > 350
-                    || Math.abs(saved.w() - plan.width()) > 16 || Math.abs(saved.h() - plan.height()) > 16)
+                    || Math.abs(saved.w() - job.plan.width()) > 16 || Math.abs(saved.h() - job.plan.height()) > 16)
                 throw new AssertionError("Invalid export: " + saved.detail());
             try (InputStream in = resolver.openInputStream(output);
                  OutputStream out = new FileOutputStream(new File(app.getCacheDir(), "checked.mp4"))) {
                 copy(in, out);
             }
             result.putString("export", clip.detail() + " to " + saved.detail() + ", audio=" + saved.audio()
+                    + ", bytes=" + saved.bytes() + ", ceiling=" + plan.ceiling() + ", pass=" + job.pass
                     + ", compatibility=" + job.recovery.compatible());
             status = Activity.RESULT_OK;
         } catch (Throwable error) {

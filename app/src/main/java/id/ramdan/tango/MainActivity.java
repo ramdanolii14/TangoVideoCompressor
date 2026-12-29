@@ -31,7 +31,7 @@ public final class MainActivity extends Screen {
         MainActivity owner;
     }
     State state;
-    private TextView estimate, detail, percent, start, updateText, progressLabel, stage;
+    private TextView estimate, detail, percent, start, updateText, progressLabel, stage, progressDetail;
     private ProgressBar progress;
     private Plan plan;
 
@@ -489,6 +489,8 @@ public final class MainActivity extends Screen {
         progress.setIndeterminate(current.progress == 0 || current.saving);
         if (!progress.isIndeterminate()) progress.setProgress(current.progress);
         stage.setText(current.label());
+        Plan p = current.plan;
+        progressDetail.setText(getString(R.string.export_detail, Plan.size(p.ceiling()), p.width(), p.height()));
     }
 
     private void jobPage() {
@@ -505,9 +507,11 @@ public final class MainActivity extends Screen {
             progress.setProgressTintList(ColorStateList.valueOf(accent));
             progress.setIndeterminateTintList(ColorStateList.valueOf(accent));
             progress.setProgressBackgroundTintList(ColorStateList.valueOf(line));
-            updateProgress();
             gap(20);
-            hint("Estimasi " + Plan.size(j.plan.estimate()) + ". Kompresi tetap berjalan saat kamu membuka aplikasi lain.");
+            progressDetail = add(body, label("", 15, text, 500), F, W);
+            updateProgress();
+            gap(8);
+            hint("Kompresi tetap berjalan saat kamu membuka aplikasi lain.");
             gap(26);
             add(body, button("Batalkan", false, () -> {
                 if (j.saving) { toast("Video sedang disimpan."); return; }

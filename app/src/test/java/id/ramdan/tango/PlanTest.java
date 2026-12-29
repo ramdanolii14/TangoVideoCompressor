@@ -11,9 +11,50 @@ public class PlanTest {
             assertEquals(limit, x.ceiling());
             assertTrue(x.estimate() <= limit);
             assertTrue(x.width() <= 3840 && x.height() <= 2160);
-            assertTrue(x.retryRate(limit + 2000000) < x.videoRate());
-            assertEquals(0, x.retryRate(limit));
+            assertTrue(x.retry(limit + 2000000, 180000, -1).videoRate() < x.videoRate());
+            assertNull(x.retry(limit, 180000, -1));
         }
+    }
+
+    @Test public void discordSixMinuteClipAdaptsToOvershoot() {
+        long ms = 364344;
+        long limit = Plan.PRESETS[0].mb() * 1000000L;
+        Plan first = Plan.calculate(28000000, ms, 1920, 1080, true, limit, 45, 0, 0, 0);
+        assertEquals(20000000, first.ceiling());
+        assertEquals(64000, first.audioRate());
+        assertEquals(360, first.height());
+        assertTrue(first.estimate() <= 19100000);
+        Plan next = first.retry(32527825, ms, 64000);
+        assertEquals(first.ceiling(), next.ceiling());
+        assertEquals(48000, next.audioRate());
+        assertEquals(512, next.width());
+        assertEquals(288, next.height());
+        assertTrue(next.videoRate() < 210000);
+        assertTrue(next.estimate() < first.estimate());
+        assertNull(next.retry(19999999, ms, 48000));
+        Plan highAudio = first.retry(32527825, ms, 192000);
+        assertTrue(highAudio.videoRate() > next.videoRate());
+        assertTrue(highAudio.videoRate() < first.videoRate());
+        assertEquals(next, first.retry(32527825, ms, -1));
+    }
+
+    @Test public void oversizedRetryPreservesCustomResolutionAndMute() {
+        Plan plan = Plan.calculate(28000000, 364344, 1080, 1920, false, 20000000, 45, -1, 540, 960);
+        Plan next = plan.retry(32527825, 364344, -1);
+        assertEquals(540, next.width());
+        assertEquals(960, next.height());
+        assertEquals(0, next.audioRate());
+        assertTrue(next.videoRate() < plan.videoRate());
+        assertEquals(20000000, next.ceiling());
+    }
+
+    @Test public void lowBitrateCanStillRecoverWithoutRemovingAudio() {
+        Plan plan = Plan.calculate(28000000, 364344, 640, 360, true, 7800000, 45, 360, 0, 0);
+        Plan next = plan.retry(32527825, 364344, 48000);
+        assertEquals(64000, next.videoRate());
+        assertEquals(48000, next.audioRate());
+        assertEquals(360, next.height());
+        assertNull(next.retry(32527825, 364344, 48000));
     }
 
     @Test public void shortClipsAvoidFixedMp4Reservation() {

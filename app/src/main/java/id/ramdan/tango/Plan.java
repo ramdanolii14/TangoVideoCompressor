@@ -2,7 +2,7 @@ package id.ramdan.tango;
 
 import java.util.Locale;
 
-record Plan(long ceiling, long estimate, int videoRate, int audioRate, int width, int height) {
+record Plan(long ceiling, long estimate, int videoRate, int audioRate, int width, int height, boolean automatic) {
     record Preset(String name, int mb) {
         String limit() { return mb >= 1000 ? mb / 1000 + " GB" : mb + " MB"; }
     }
@@ -27,12 +27,14 @@ record Plan(long ceiling, long estimate, int videoRate, int audioRate, int width
         double seconds = ms / 1000.0;
         long overhead = (long)(4096 + seconds * 1000);
         double budget = (cap * (limit > 0 ? 0.955 : 0.982) - overhead) * 8 / seconds;
-        int sound = !audio ? 0 : budget < 350000 ? 48000 : budget < 900000 ? 80000 : 128000;
+        int sound = !audio ? 0 : budget < 350000 ? 48000 : budget < 550000 ? 64000
+                : budget < 900000 ? 80000 : 128000;
         if (budget < MIN_VIDEO + sound) {
             throw new IllegalArgumentException("Target terlalu kecil untuk durasi ini. Naikkan ukuran atau matikan suara.");
         }
         int video = (int)Math.min(80000000, budget - sound);
-        if (shortSide == 0) {
+        boolean automatic = shortSide == 0;
+        if (automatic) {
             shortSide = video < 500000 ? 360 : video < 1050000 ? 480 :
                 video < 2600000 ? 720 : video < 7500000 ? 1080 : video < 16000000 ? 1440 : 2160;
         }
@@ -52,17 +54,31 @@ record Plan(long ceiling, long estimate, int videoRate, int audioRate, int width
             throw new IllegalArgumentException("Pilih resolusi dengan sisi antara 64 dan 4096 piksel.");
         video = (int)Math.min(video, Math.max(MIN_VIDEO, x * (double)y * 7));
         long estimate = overhead + Math.round((video + sound) * seconds / 8);
-        return new Plan(cap, estimate, video, sound, x, y);
+        return new Plan(cap, estimate, video, sound, x, y, automatic);
     }
 
     boolean fitsStreamableHeader() {
         return ceiling - estimate >= 400_000L;
     }
 
-    int retryRate(long actual) {
-        if (actual <= ceiling) return 0;
-        int rate = (int)((videoRate + audioRate) * (ceiling * 0.91 / actual) - audioRate);
-        return rate >= MIN_VIDEO ? rate : 0;
+    Plan retry(long actual, long ms, int measuredAudioRate) {
+        if (actual <= ceiling || ms <= 0) return null;
+        double seconds = ms / 1000.0;
+        long overhead = (long)(4096 + seconds * 1000);
+        int sound = audioRate == 0 ? 0 : measuredAudioRate > 0 ? measuredAudioRate : audioRate;
+        int nextSound = Math.min(audioRate, 48000);
+        double actualVideo = Math.max(1, (actual - overhead) * 8.0 / seconds - sound);
+        double available = (ceiling * .91 - overhead) * 8 / seconds - nextSound;
+        int rate = (int)Math.max(64000, Math.min(available, videoRate * Math.min(.9, available / actualVideo)));
+        int x = width, y = height;
+        if (automatic && Math.min(x, y) > 180) {
+            double scale = Math.max(.8, 180.0 / Math.min(x, y));
+            x = (int)Math.round(width * scale / 2) * 2;
+            y = (int)Math.round(height * scale / 2) * 2;
+        }
+        if (rate == videoRate && nextSound == audioRate && x == width && y == height) return null;
+        long expected = overhead + Math.round((rate + nextSound) * seconds / 8);
+        return new Plan(ceiling, expected, rate, nextSound, x, y, automatic);
     }
 
     static String size(long n) {

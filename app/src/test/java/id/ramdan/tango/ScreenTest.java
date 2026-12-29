@@ -81,6 +81,24 @@ public class ScreenTest {
         } finally { ExportService.current = null; }
     }
 
+    @Test public void discordRetryDisplaysCurrentResolutionAndOriginalLimit() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).create().start()) {
+            activity = controller.get();
+            activity.state.clip = new Clip(Uri.EMPTY, "Rekaman.mp4", 28000000, 364344, 1920, 1080, true, null);
+            Plan initial = Plan.calculate(28000000, 364344, 1920, 1080, true, 20000000, 45, 0, 0, 0);
+            ExportService.Job job = new ExportService.Job(activity.state.clip, initial);
+            ExportService.current = job;
+            activity.draw();
+            String limit = Plan.size(initial.ceiling());
+            assertNotNull(find(activity.root, TextView.class, activity.getString(R.string.export_detail, limit, 640, 360)));
+            job.plan = initial.retry(32527825, 364344, 64000);
+            job.pass++;
+            ExportService.change.run();
+            assertNotNull(find(activity.root, TextView.class, activity.getString(R.string.export_detail, limit, 512, 288)));
+            assertNotNull(find(activity.root, TextView.class, "Menyesuaikan ukuran, percobaan 2"));
+        } finally { ExportService.current = null; }
+    }
+
     @Test public void rapidTabChangesKeepTheSameWindowAndLastPage() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).create()) {
             activity = controller.get();

@@ -14,11 +14,11 @@ Tango mengecilkan video di Android 10 atau lebih baru. Pilih video, tentukan uku
 * **Aplikasi** memakai batas dari layanan yang dipilih. Jika video sudah muat, Tango memberi tahu sebelum kompresi.
 * **Ukuran** menerima batas dalam MB, termasuk angka desimal.
 
-Estimasi memperhitungkan durasi, suara dan ruang untuk struktur MP4. Tango menyediakan sedikit ruang cadangan. Jika hasil melebihi batas, Tango mencoba hingga dua kali lagi dengan bitrate lebih rendah. Hanya hasil yang memenuhi batas yang disimpan. Jika target terlalu kecil, coba matikan suara atau naikkan batas.
+Estimasi memperhitungkan durasi, suara dan ruang untuk struktur MP4. Tango menyediakan sedikit ruang cadangan. Jika hasil melebihi batas, Tango menghitung ulang bitrate dari ukuran hasil dan bitrate suara yang terukur. Tango mencoba hingga dua kali lagi. Pada pilihan **Otomatis**, resolusi juga bisa turun. Pilihan resolusi manual tetap dipertahankan saat menghitung ulang. Hanya hasil yang memenuhi batas yang disimpan. Jika target terlalu kecil, coba matikan suara atau naikkan batas.
 
 Resolusi otomatis mengikuti anggaran bitrate. Preset 360p hingga 2160p memakai sisi pendek video dan mengikuti orientasi asli. Ukuran kustom memakai lebar dan tinggi genap. Tepi hitam menjaga proporsi gambar saat rasio berbeda. Resolusi yang didukung bergantung pada perangkat.
 
-Jika perangkat gagal memproses gambar atau suara, Tango mencoba mode kompatibilitas satu kali. Mode ini mengutamakan codec perangkat lunak yang tersedia. Jika file sulit dibaca langsung, Tango mencoba membuat salinan sementara di perangkat. Salinan dibersihkan setelah ekspor atau pembatalan.
+Jika perangkat gagal memproses gambar atau suara, Tango mencoba mode kompatibilitas satu kali. Mode ini mengutamakan codec perangkat lunak yang tersedia dan tetap membatasi ukuran audio AAC. Untuk video dengan bitrate rendah, Tango meminta bitrate video konstan jika perangkat mendukungnya. Jika file sulit dibaca langsung, Tango mencoba membuat salinan sementara di perangkat. Salinan dibersihkan setelah ekspor atau pembatalan.
 
 ## Batas unggahan
 
@@ -53,7 +53,7 @@ Gunakan JDK 17 dan Android SDK 35. Buka proyek di Android Studio atau jalankan p
 
 APK uji tersedia di `app/build/outputs/apk/debug/app-debug.apk`. Pengujian antarmuka berjalan dengan Robolectric. Uji ekspor juga pada perangkat Android dengan video potret, lanskap, video tanpa suara dan target yang lebih kecil dari sumber. Periksa ukuran hasil, pemutaran, pembatalan dan progres saat aplikasi berada di latar belakang.
 
-Untuk menerbitkan versi baru, naikkan `versionCode` dan `versionName` di `app/build.gradle`. Buat APK rilis dengan kunci penandatanganan yang sama untuk setiap versi. Lampirkan APK ke GitHub Releases dengan tag seperti `v1.0.1` yang sesuai dengan versi aplikasi. Jangan simpan kunci di repositori.
+Untuk menerbitkan versi baru, naikkan `versionCode` dan `versionName` di `app/build.gradle`. Buat APK rilis dengan kunci penandatanganan yang sama untuk setiap versi. Lampirkan APK ke GitHub Releases dengan tag seperti `v1.0.2` yang sesuai dengan versi aplikasi. Jangan simpan kunci di repositori.
 
 ## Menguji kompresi di Android
 
@@ -71,3 +71,15 @@ adb shell am instrument -w -e compat true -e mute true -e side 144 id.ramdan.tan
 ```
 
 Hasil yang lulus memuat ukuran awal dan akhir, dimensi, durasi, status suara dan mode kompatibilitas. Pengujian kedua langsung memilih jalur cadangan. Salinan hasil terakhir dapat diambil dengan `adb exec-out run-as id.ramdan.tango cat cache/checked.mp4 > checked.mp4`.
+
+Untuk menguji preset Discord, buat video sekitar 28 MB dengan suara stereo 192 kbps. Periksa apakah hasilnya memuat suara dan durasi penuh dengan ukuran paling banyak 20 juta byte.
+
+```sh
+clip=$(mktemp --suffix=.mp4)
+ffmpeg -y -f lavfi -i testsrc2=size=640x360:rate=9775000/364344 -f lavfi -i sine=frequency=500:sample_rate=44100 -t 364.344 -c:v libx264 -preset ultrafast -b:v 420k -minrate 420k -maxrate 420k -bufsize 840k -x264-params nal-hrd=cbr:force-cfr=1 -ac 2 -c:a aac -b:a 192k "$clip"
+adb shell -T "run-as id.ramdan.tango sh -c 'cat >cache/test.mp4'" < "$clip"
+rm "$clip"
+adb shell am instrument -w -e preset discord -e compat true id.ramdan.tango.test/id.ramdan.tango.ExportCheck
+adb exec-out run-as id.ramdan.tango cat cache/checked.mp4 > discord.mp4
+ffprobe -v error -show_entries format=duration,size:stream=codec_name,bit_rate discord.mp4
+```
